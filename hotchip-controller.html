@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hot Chip Controller</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a0505;
+    font-family: 'Segoe UI', sans-serif;
+    min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 24px; color: #ffe0d0; padding: 24px;
+  }
+  .title { font-size: 13px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: #ff9966; }
+  .display {
+    background: rgba(60, 10, 10, 0.9);
+    border: 1.5px solid rgba(255, 100, 50, 0.4);
+    border-radius: 18px;
+    padding: 22px 56px;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .display-label { font-size: 12px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #ff9966; }
+  .display-time { font-size: 72px; font-weight: 800; color: #fff1ee; line-height: 1; letter-spacing: 3px; transition: color 0.2s; }
+  .display-time.warning { color: #ff4400; animation: blink 0.5s ease-in-out infinite; }
+  .display-time.done { color: #ff0000; animation: blink 0.3s ease-in-out infinite; }
+  .sub-rule { font-size: 14px; font-weight: 700; color: #ff9966; letter-spacing: 1px; margin-top: 4px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #4a0000; transition: background 0.3s; }
+  .dot.running { background: #ff4400; animation: blink 1s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .controls { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .btn {
+    padding: 13px 28px; border-radius: 12px; border: 2px solid #7c2000;
+    background: #2a0800; color: #ffe0d0; font-size: 14px; font-weight: 600;
+    font-family: inherit; cursor: pointer; transition: all 0.15s; min-width: 100px;
+  }
+  .btn:hover { background: #4a1000; border-color: #ff6633; }
+  .btn:active { transform: scale(0.96); }
+  .btn.active { background: #7c2000; border-color: #ff6633; color: #fff; }
+  .add-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  .add-btn {
+    padding: 10px 20px; border-radius: 10px; border: 2px solid #7c2000;
+    background: #2a0800; color: #ffaa77; font-size: 13px; font-weight: 600;
+    font-family: inherit; cursor: pointer; transition: all 0.15s;
+  }
+  .add-btn:hover { background: #4a1000; border-color: #ff6633; color: #fff; }
+  .add-btn:active { transform: scale(0.96); }
+  .reset-btn {
+    background: transparent; border: 1px solid #7c200044; color: #7c2000;
+    padding: 8px 22px; border-radius: 8px; font-size: 12px; font-family: inherit;
+    cursor: pointer; letter-spacing: 1px; transition: all 0.2s;
+  }
+  .reset-btn:hover { border-color: #ff4400; color: #ff6633; }
+  .status { font-size: 11px; color: #ff996644; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+
+<div class="title">🌶 Hot Chip Controller</div>
+
+<div class="display">
+  <div class="display-label">Survival Timer</div>
+  <div class="display-time" id="time">00:00</div>
+  <div class="sub-rule">1 sub = 10 seconds</div>
+  <div class="dot" id="dot"></div>
+</div>
+
+<div class="controls">
+  <button class="btn" id="startBtn">▶ Start</button>
+  <button class="btn" id="stopBtn">■ Stop</button>
+</div>
+
+<div class="add-row">
+  <button class="add-btn" onclick="addTime(10)">+10s (1 gift)</button>
+  <button class="add-btn" onclick="addTime(50)">+50s (5 gifts)</button>
+  <button class="add-btn" onclick="addTime(100)">+100s (10 gifts)</button>
+</div>
+
+<button class="reset-btn" id="resetBtn">↺ Reset to 0</button>
+<div class="status" id="status">Connecting...</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getDatabase, ref, onValue, set, get } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBsjUq6mvCwKGr9n64Oo7pGft8NqGcUIaU",
+    authDomain: "website-firebase-17385.firebaseapp.com",
+    databaseURL: "https://website-firebase-17385-default-rtdb.firebaseio.com",
+    projectId: "website-firebase-17385",
+    storageBucket: "website-firebase-17385.firebasestorage.app",
+    messagingSenderId: "934443626587",
+    appId: "1:934443626587:web:12d642d7d1fb4d7cc1cf7e"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db  = getDatabase(app);
+  const hotchipRef = ref(db, 'hotchip');
+
+  let remaining = 0, running = false, interval = null;
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function format(ms) {
+    const total = Math.max(0, ms);
+    let s = Math.ceil(total / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60);
+    s %= 60; m %= 60;
+    return h > 0 ? pad(h)+':'+pad(m)+':'+pad(s) : pad(m)+':'+pad(s);
+  }
+
+  function updateTimeColor() {
+    const el = document.getElementById('time');
+    const secs = Math.ceil(remaining / 1000);
+    if (remaining <= 0) el.className = 'display-time done';
+    else if (secs <= 10) el.className = 'display-time warning';
+    else el.className = 'display-time';
+  }
+
+  function tick() {
+    remaining = Math.max(0, remaining - 100);
+    document.getElementById('time').textContent = format(remaining);
+    updateTimeColor();
+    if (remaining <= 0) {
+      running = false;
+      clearInterval(interval);
+      interval = null;
+      document.getElementById('dot').className = 'dot';
+      document.getElementById('startBtn').className = 'btn';
+      push();
+    }
+  }
+
+  function updateUI() {
+    document.getElementById('time').textContent = format(remaining);
+    updateTimeColor();
+    document.getElementById('dot').className = 'dot' + (running ? ' running' : '');
+    document.getElementById('startBtn').className = 'btn' + (running ? ' active' : '');
+  }
+
+  function push() {
+    set(hotchipRef, { running, remaining });
+    document.getElementById('status').textContent = 'Saved ✓';
+    setTimeout(() => document.getElementById('status').textContent = 'Live ✦', 1500);
+  }
+
+  window.addTime = async (secs) => {
+    const snap = await get(hotchipRef);
+    const d = snap.val() || { remaining: 0, running: false };
+    remaining = (d.remaining || 0) + secs * 1000;
+    running = d.running || false;
+    updateUI();
+    push();
+  };
+
+  document.getElementById('startBtn').onclick = () => {
+    if (running || remaining <= 0) return;
+    running = true;
+    clearInterval(interval);
+    interval = setInterval(tick, 100);
+    updateUI(); push();
+  };
+
+  document.getElementById('stopBtn').onclick = () => {
+    if (!running) return;
+    running = false;
+    clearInterval(interval);
+    interval = null;
+    updateUI(); push();
+  };
+
+  document.getElementById('resetBtn').onclick = () => {
+    running = false; remaining = 0;
+    clearInterval(interval);
+    interval = null;
+    updateUI(); push();
+  };
+
+  // Load current state from Firebase on startup
+  onValue(hotchipRef, (snapshot) => {
+    const d = snapshot.val();
+    if (d) {
+      remaining = d.remaining ?? 0;
+      running = d.running ?? false;
+    }
+    // If Firebase says it was running, start the local countdown too
+    if (running && remaining > 0) {
+      clearInterval(interval);
+      interval = setInterval(tick, 100);
+    }
+    updateUI();
+    document.getElementById('status').textContent = 'Live ✦';
+  });
+</script>
+</body>
+</html>

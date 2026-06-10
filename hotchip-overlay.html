@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Hot Chip Timer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { background: transparent; width: fit-content; height: fit-content; }
+  .box {
+    background: rgba(60, 10, 10, 0.82);
+    border: 1.5px solid rgba(255, 100, 50, 0.5);
+    border-radius: 16px;
+    padding: 14px 28px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 200px;
+  }
+  .label {
+    color: #ff9966;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+  .time {
+    color: #fff1ee;
+    font-family: 'Segoe UI', monospace;
+    font-size: 58px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: 2px;
+    transition: color 0.3s;
+  }
+  .time.warning { color: #ff4400; animation: flash 0.5s ease-in-out infinite; }
+  .time.added { animation: pop 0.4s ease-out forwards; }
+  .time.done { color: #ff0000; animation: flash 0.3s ease-in-out infinite; }
+  .sub-flash {
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 12px;
+    color: #ffaa55;
+    letter-spacing: 1px;
+    height: 16px;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .sub-flash.show { opacity: 1; }
+  @keyframes flash { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  @keyframes pop   { 0%{transform:scale(1)} 40%{transform:scale(1.2)} 100%{transform:scale(1)} }
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="label">🌶 Survival Timer</div>
+  <div class="time" id="time">00:00</div>
+  <div class="sub-flash" id="subFlash">+10s added!</div>
+  <div style="font-size:13px; font-weight:700; color:#ff9966; letter-spacing:1px; margin-top:4px;">1 sub = 10 seconds</div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBsjUq6mvCwKGr9n64Oo7pGft8NqGcUIaU",
+    authDomain: "website-firebase-17385.firebaseapp.com",
+    databaseURL: "https://website-firebase-17385-default-rtdb.firebaseio.com",
+    projectId: "website-firebase-17385",
+    storageBucket: "website-firebase-17385.firebasestorage.app",
+    messagingSenderId: "934443626587",
+    appId: "1:934443626587:web:12d642d7d1fb4d7cc1cf7e"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db  = getDatabase(app);
+
+  let remaining = 0, running = false, interval = null, lastRemaining = 0;
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function format(ms) {
+    const total = Math.max(0, ms);
+    let s = Math.ceil(total / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60);
+    s %= 60; m %= 60;
+    return h > 0 ? pad(h)+':'+pad(m)+':'+pad(s) : pad(m)+':'+pad(s);
+  }
+
+  function tick() {
+    remaining = Math.max(0, remaining - 100);
+    const el = document.getElementById('time');
+    el.textContent = format(remaining);
+    const secs = Math.ceil(remaining / 1000);
+    if (remaining <= 0) {
+      el.className = 'time done';
+      clearInterval(interval);
+    } else if (secs <= 10) {
+      el.className = 'time warning';
+    } else {
+      el.className = 'time';
+    }
+  }
+
+  function showSubFlash(secs) {
+    const el = document.getElementById('subFlash');
+    el.textContent = '+' + secs + 's added!';
+    el.classList.add('show');
+    document.getElementById('time').classList.add('added');
+    setTimeout(() => {
+      el.classList.remove('show');
+      document.getElementById('time').classList.remove('added');
+    }, 1500);
+  }
+
+  onValue(ref(db, 'hotchip'), (snapshot) => {
+    const d = snapshot.val();
+    if (!d) return;
+
+    const newRemaining = d.remaining ?? 0;
+
+    if (newRemaining > lastRemaining && lastRemaining >= 0) {
+      showSubFlash(Math.round((newRemaining - lastRemaining) / 1000));
+    }
+    lastRemaining = newRemaining;
+    remaining = newRemaining;
+    running = d.running || false;
+
+    clearInterval(interval);
+    if (running && remaining > 0) interval = setInterval(tick, 100);
+
+    const el = document.getElementById('time');
+    el.textContent = format(remaining);
+    const secs = Math.ceil(remaining / 1000);
+    if (remaining <= 0) el.className = 'time done';
+    else if (secs <= 10) el.className = 'time warning';
+    else el.className = 'time';
+  });
+</script>
+</body>
+</html>
